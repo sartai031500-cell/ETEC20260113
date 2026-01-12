@@ -1,0 +1,306 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<title>ETEC試験対策 4択クイズ</title>
+<style>
+/* デザイン設定 */
+body { font-family: "Yu Gothic", sans-serif; text-align: center; margin: 40px; background: #f0f4f8; }
+h1 { color: #1e293b; margin-bottom: 20px; }
+#card { border: 2px solid #334155; padding: 30px; border-radius: 20px; width: 440px; margin: 40px auto; background: white; box-shadow: 0 4px 12px rgba(0,0,0,0.1); position: relative; }
+#modeBadge { font-size: 13px; font-weight: bold; color: #3b82f6; margin-bottom: 5px; height: 18px; }
+.choice { display: block; margin: 10px auto; padding: 12px 20px; width: 90%; font-size: 16px; border-radius: 10px; border: 2px solid transparent; background: linear-gradient(90deg, #e0f2fe, #f0f9ff); color: #1e3a8a; cursor: pointer; transition: all 0.2s; }
+.choice:hover { background: linear-gradient(90deg, #bfdbfe, #dbeafe); transform: scale(1.02); }
+.correct { background: linear-gradient(90deg, #a7f3d0, #6ee7b7)!important; color:#064e3b!important; border:2px solid #34d399; }
+.wrong { background: linear-gradient(90deg, #fecaca, #fca5a5)!important; color:#7f1d1d!important; border:2px solid #f87171; }
+button { margin: 6px; padding: 10px 24px; border: none; border-radius: 10px; font-size: 16px; cursor: pointer; color: white; transition: background 0.2s; }
+#nextBtn { background-color: #22c55e; display:none; }
+#resetBtn { background-color: #ef4444; }
+#reviewBtn { background-color: #3b82f6; }
+#counter { color: #64748b; margin: 8px; font-weight: 500; }
+#result { font-size: 18px; margin: 10px; min-height: 24px; font-weight: 500; }
+
+/* 解説エリア */
+#explanationArea { 
+  display: none; 
+  margin-top: 15px; 
+  text-align: left; 
+  padding: 15px; 
+  background: #f8fafc; 
+  border-left: 5px solid #3b82f6; 
+  border-radius: 8px; 
+  font-size: 14px; 
+  line-height: 1.6; 
+  color: #1e293b; 
+}
+#explanationArea strong { color: #2563eb; }
+
+#score { font-size: 16px; color: #475569; margin-top: 15px; font-weight: 500; border-top: 1px solid #e2e8f0; padding-top: 10px; }
+
+/* モーダル関連 */
+#listModal { display: none; position: fixed; top: 10%; left: 50%; transform: translateX(-50%); width: 85%; max-height: 75%; overflow-y: auto; background: white; border-radius: 12px; box-shadow: 0 4px 20px rgba(0,0,0,0.3); padding: 20px; z-index: 1000; }
+#listModal table { width: 100%; border-collapse: collapse; font-size: 14px; }
+#listModal th, #listModal td { border: 1px solid #e2e8f0; padding: 10px; text-align: left; }
+#listModal th { background: #f1f5f9; }
+#listBtn { position: fixed; bottom: 20px; right: 20px; background-color: #3b82f6; border-radius: 50%; width: 60px; height: 60px; font-size: 24px; color: white; cursor: pointer; box-shadow: 0 4px 10px rgba(0,0,0,0.2); border: none; }
+</style>
+</head>
+<body>
+
+<h1>ETEC試験対策 4択クイズ</h1>
+
+<div>
+  <label for="categorySelect">カテゴリを選択：</label>
+  <select id="categorySelect">
+    <option value="all">すべて</option>
+  </select>
+</div>
+
+<div id="card">
+  <div id="counter"></div>
+  <div id="modeBadge"></div>
+  <h2 id="word">読み込み中...</h2>
+  <div id="choices"></div>
+  <div id="result"></div>
+  
+  <div id="explanationArea"></div>
+  
+  <div id="score"></div>
+  <button id="nextBtn">次の問題 ▶</button>
+  <button id="resetBtn">進捗リセット 🔄</button>
+  <button id="reviewBtn">📘復習モード</button>
+</div>
+
+<div id="listModal">
+  <h2>単語一覧</h2>
+  <div id="listContent">読み込み中...</div>
+  <button id="closeList" style="background-color: #ef4444; color: white; padding: 10px 20px; border-radius: 8px; border: none; cursor: pointer; margin-top: 10px;">閉じる ✖</button>
+</div>
+
+<button id="listBtn">📘</button>
+
+<script>
+const SHEET_ID = "1yD1FUj0gUAPKyS73-qUClPgdgjD_migjFvfGrnuLBBc";
+const SHEET_NAME = "words";
+const URL = `https://opensheet.elk.sh/${SHEET_ID}/${SHEET_NAME}`;
+const STORAGE_KEY = "etec_quiz_state_v11";
+
+let allWords = [];
+let currentList = [];
+let wrongList = [];
+let index = 0;
+let correctCount = 0;
+let answeredCount = 0;
+let reviewMode = false;
+let normalModeProgress = null;
+
+// データ取得
+fetch(URL)
+  .then(res => res.json())
+  .then(data => {
+    allWords = data;
+    setupCategoryMenu();
+    loadProgress();
+    makeWordListTable();
+  });
+
+function setupCategoryMenu() {
+  const categories = [...new Set(allWords.map(w => w["category"]))].filter(c => c).sort();
+  const select = document.getElementById("categorySelect");
+  categories.forEach(cat => {
+    const option = document.createElement("option");
+    option.value = cat; option.textContent = cat;
+    select.appendChild(option);
+  });
+  select.onchange = () => {
+    // カテゴリ変更時もリセット確認
+    if (confirm("カテゴリを変更すると現在の進行状況がリセットされます。よろしいですか？")) {
+      fullReset();
+    }
+  };
+}
+
+function showQuestion() {
+  if (index >= currentList.length) {
+    finishQuiz();
+    return;
+  }
+  const q = currentList[index];
+  document.getElementById('modeBadge').textContent = reviewMode ? "【復習モード：実行中】" : "";
+  document.getElementById('word').textContent = q["words"];
+  document.getElementById('counter').textContent = `${index + 1} / ${currentList.length}`;
+  document.getElementById('result').textContent = "";
+  document.getElementById('explanationArea').style.display = "none";
+  document.getElementById('nextBtn').style.display = "none";
+
+  let choices = [q["meaning"]];
+  let others = allWords.filter(w => w["meaning"] !== q["meaning"]);
+  choices.push(...shuffle(others).slice(0, 3).map(w => w["meaning"]));
+  choices = shuffle(choices);
+
+  const container = document.getElementById("choices");
+  container.innerHTML = "";
+  choices.forEach(choice => {
+    const btn = document.createElement("button");
+    btn.textContent = choice;
+    btn.className = "choice";
+    btn.onclick = () => checkAnswer(btn, q["meaning"]);
+    container.appendChild(btn);
+  });
+  updateScoreDisplay();
+  saveProgress();
+}
+
+function checkAnswer(button, correct) {
+  const buttons = document.querySelectorAll(".choice");
+  buttons.forEach(b => b.disabled = true);
+  answeredCount++;
+  const q = currentList[index];
+
+  if (button.textContent === correct) {
+    button.classList.add("correct");
+    document.getElementById('result').textContent = "✅ 正解！";
+    correctCount++;
+  } else {
+    button.classList.add("wrong");
+    document.getElementById('result').textContent = `❌ 正解は「${correct}」`;
+    if (!wrongList.some(w => w.words === q.words)) {
+      wrongList.push(q);
+    }
+  }
+
+  const explanation = q["Explanation"] || q["解説"]; 
+  const expArea = document.getElementById('explanationArea');
+  if (explanation) { 
+    expArea.innerHTML = `<strong>💡 「${q["words"]}」の解説:</strong><br>${explanation}`;
+    expArea.style.display = "block";
+  }
+
+  document.getElementById('nextBtn').style.display = "inline-block";
+  updateScoreDisplay();
+  saveProgress();
+}
+
+// 進捗リセット機能（全データ削除と再シャッフル）
+document.getElementById('resetBtn').onclick = () => {
+  if (confirm("現在の正解数、間違えたリスト、進捗をすべて削除して最初からやり直しますか？")) {
+    fullReset();
+  }
+};
+
+function fullReset() {
+  localStorage.removeItem(STORAGE_KEY);
+  reviewMode = false;
+  normalModeProgress = null;
+  wrongList = [];
+  index = 0;
+  correctCount = 0;
+  answeredCount = 0;
+  const chosen = document.getElementById("categorySelect").value;
+  currentList = chosen === "all" ? shuffle([...allWords]) : shuffle(allWords.filter(w => w["category"] === chosen));
+  updateReviewButtonUI();
+  showQuestion();
+}
+
+// 復習モード制御
+document.getElementById('reviewBtn').onclick = () => {
+  if (reviewMode) {
+    if (confirm("通常モードに戻りますか？")) resumeNormalMode();
+  } else {
+    if (wrongList.length === 0) { alert("間違えた問題がありません。"); return; }
+    if (confirm("間違えた問題のみを抽出して復習モードを開始しますか？")) startReviewMode();
+  }
+};
+
+function startReviewMode() {
+  normalModeProgress = { index, correctCount, answeredCount, currentList: [...currentList], category: document.getElementById("categorySelect").value };
+  reviewMode = true;
+  currentList = shuffle([...wrongList]);
+  index = 0; correctCount = 0; answeredCount = 0;
+  updateReviewButtonUI();
+  showQuestion();
+}
+
+function resumeNormalMode() {
+  if (normalModeProgress) {
+    index = normalModeProgress.index;
+    correctCount = normalModeProgress.correctCount;
+    answeredCount = normalModeProgress.answeredCount;
+    currentList = normalModeProgress.currentList;
+    document.getElementById("categorySelect").value = normalModeProgress.category;
+  }
+  reviewMode = false;
+  updateReviewButtonUI();
+  showQuestion();
+}
+
+function finishQuiz() {
+  document.getElementById('word').textContent = reviewMode ? "🏆 復習完了！" : "🎉 全問終了！";
+  document.getElementById('choices').innerHTML = "";
+  document.getElementById('explanationArea').style.display = "none";
+  document.getElementById('nextBtn').style.display = "none";
+  document.getElementById('result').textContent = reviewMode ? "通常モードに戻って続きを解きましょう。" : "お疲れ様でした！リセットして再挑戦できます。";
+}
+
+function saveProgress() {
+  const state = { index, correctCount, answeredCount, reviewMode, wrongList, currentList, normalModeProgress, selectedCategory: document.getElementById("categorySelect").value };
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+}
+
+function loadProgress() {
+  const saved = localStorage.getItem(STORAGE_KEY);
+  if (saved) {
+    const state = JSON.parse(saved);
+    if (confirm("前回の続きから再開しますか？\n（「キャンセル」で新しく開始）")) {
+      index = state.index;
+      correctCount = state.correctCount;
+      answeredCount = state.answeredCount;
+      reviewMode = state.reviewMode;
+      wrongList = state.wrongList || [];
+      currentList = state.currentList;
+      normalModeProgress = state.normalModeProgress;
+      document.getElementById("categorySelect").value = state.selectedCategory || "all";
+      updateReviewButtonUI();
+      showQuestion();
+      return;
+    }
+  }
+  fullReset();
+}
+
+function updateReviewButtonUI() {
+  const btn = document.getElementById('reviewBtn');
+  btn.textContent = reviewMode ? "⏮ 通常モードに戻る" : "📘復習モード";
+  btn.style.backgroundColor = reviewMode ? "#8b5cf6" : "#3b82f6";
+}
+
+function updateScoreDisplay() {
+  const percent = answeredCount === 0 ? 0 : Math.round((correctCount / answeredCount) * 100);
+  document.getElementById('score').textContent = `現在の正答率：${correctCount} / ${answeredCount}（${percent}%）`;
+}
+
+function shuffle(array) {
+  for (let i = array.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [array[i], array[j]] = [array[j], array[i]];
+  }
+  return array;
+}
+
+function makeWordListTable() {
+  const content = document.getElementById("listContent");
+  let html = "<table><tr><th>カテゴリ</th><th>単語</th><th>意味</th><th>解説</th></tr>";
+  allWords.forEach(w => { 
+    const exp = w["Explanation"] || w["解説"] || "";
+    html += `<tr><td>${w.category}</td><td>${w.words}</td><td>${w.meaning}</td><td>${exp}</td></tr>`; 
+  });
+  html += "</table>";
+  content.innerHTML = html;
+}
+
+document.getElementById("nextBtn").onclick = () => { index++; showQuestion(); };
+document.getElementById("listBtn").onclick = () => { document.getElementById("listModal").style.display = "block"; };
+document.getElementById("closeList").onclick = () => { document.getElementById("listModal").style.display = "none"; };
+</script>
+</body>
+</html>
